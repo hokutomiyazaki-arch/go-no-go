@@ -1,5 +1,5 @@
 // Service Worker for Go/No-Go Task Training App
-const CACHE_NAME = 'gonogo-fnt-v1.0.1-gate1';
+const CACHE_NAME = 'gonogo-fnt-v1.0.1-gate2';
 const urlsToCache = [
   './',
   './index.html',
