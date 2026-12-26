@@ -1,107 +1,22 @@
-// Service Worker for Go/No-Go Task Training App
-const CACHE_NAME = 'gonogo-fnt-v1.0.1';
-const urlsToCache = [
-  './',
-  './index.html',
-  './FNT512.png',
-  './FNT512-transparent.png',
-  './manifest.json'
-];
-
-// Install event - キャッシュの作成
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => {
-        console.log('Opened cache');
-        return cache.addAll(urlsToCache);
-      })
-      .then(() => self.skipWaiting()) // すぐにアクティブ化
-  );
-});
-
-// Activate event - 古いキャッシュの削除
+self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return Promise.all(
-        cacheNames.map(cacheName => {
-          if (cacheName !== CACHE_NAME) {
-            console.log('Deleting old cache:', cacheName);
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    }).then(() => self.clients.claim()) // すぐにコントロールを取得
-  );
+  event.waitUntil((async () => {
+    const scope = self.registration.scope;
+    const escaped = scope.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const KEY_RE = new RegExp('^' + escaped + '[abcdefghjkmnpqrstuvwxyz23456789]{6}/');
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (request.url.startsWith(scope) && !KEY_RE.test(request.url)) await cache.delete(request);
+      }
+      if ((await cache.keys()).length === 0) await caches.delete(name);
+    }
+    await self.registration.unregister();
+    for (const client of await clients.matchAll({type: 'window', includeUncontrolled: true})) {
+      // 自分が操っていない画面の navigate は失敗する（その画面は次に開いたとき行き止まりになる）
+      if (client.url.startsWith(scope) && !KEY_RE.test(client.url)) {
+        try { await client.navigate(client.url); } catch (e) {}
+      }
+    }
+  })());
 });
-
-// Fetch event - キャッシュファースト戦略
-self.addEventListener('fetch', event => {
-  event.respondWith(
-    caches.match(event.request)
-      .then(response => {
-        // キャッシュがあればそれを返す
-        if (response) {
-          return response;
-        }
-        
-        // なければネットワークから取得
-        return fetch(event.request).then(response => {
-          // 有効なレスポンスでない場合はそのまま返す
-          if (!response || response.status !== 200 || response.type !== 'basic') {
-            return response;
-          }
-          
-          // レスポンスをクローンしてキャッシュに保存
-          const responseToCache = response.clone();
-          
-          caches.open(CACHE_NAME)
-            .then(cache => {
-              cache.put(event.request, responseToCache);
-            });
-          
-          return response;
-        });
-      })
-      .catch(() => {
-        // オフライン時のフォールバック
-        return caches.match('./index.html');
-      })
-  );
-});
-
-// バックグラウンド同期（オプション）
-self.addEventListener('sync', event => {
-  if (event.tag === 'sync-data') {
-    event.waitUntil(syncData());
-  }
-});
-
-// プッシュ通知（将来の拡張用）
-self.addEventListener('push', event => {
-  const options = {
-    body: event.data ? event.data.text() : 'トレーニングの時間です！',
-    icon: './FNT512.png',
-    badge: './FNT512.png',
-    vibrate: [200, 100, 200]
-  };
-  
-  event.waitUntil(
-    self.registration.showNotification('Go/No-Go Task', options)
-  );
-});
-
-// 通知クリック処理
-self.addEventListener('notificationclick', event => {
-  event.notification.close();
-  event.waitUntil(
-    clients.openWindow('./')
-  );
-});
-
-// データ同期関数
-async function syncData() {
-  // 将来的にトレーニングデータの同期処理を実装
-  console.log('Syncing data...');
-}
